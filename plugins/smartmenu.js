@@ -1,4 +1,4 @@
-const menuPlugin = require('./menu');
+const listPlugin = require('./list');
 
 module.exports = {
   command: 'smenu',
@@ -9,6 +9,6 @@ module.exports = {
   isPrefixless: true,
 
   async handler(sock, message, args = [], context = {}) {
-    return await menuPlugin.handler(sock, message, args, context);
+    return await listPlugin.handler(sock, message, args, context);
   }
 };

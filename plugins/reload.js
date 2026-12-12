@@ -1,30 +1,27 @@
-const { performHotReload } = require('./update');
-
 module.exports = {
   command: 'reload',
-  aliases: ['refresh', 'reloadplugins', 'hotreload'],
+  aliases: ['refresh', 'reloadplugins'],
   category: 'owner',
-  description: 'Hot-reload all plugins and handlers in memory without restarting',
+  description: 'Reload all plugins',
   usage: '.reload',
   ownerOnly: true,
   
-  async handler(sock, message, args, context) {
-    const { chatId, channelInfo } = context;
-    const start = Date.now();
+  async handler(sock, message, args) {
+    const chatId = message.key.remoteJid;
+    const commandHandler = require('../lib/commandHandler');
     
     try {
-      const count = performHotReload ? performHotReload() : 0;
-      const duration = Date.now() - start;
+      const start = Date.now();
+      commandHandler.reloadCommands();
+      const end = Date.now();
       
       await sock.sendMessage(chatId, {
-        text: `⚡ *Hot Reload Complete!*\n\n🔄 Refreshed ${count} modules in ${duration}ms\n🌐 WebSocket connection: *Active* (Zero Downtime)`,
-        ...channelInfo
-      }, { quoted: message });
-    } catch (err) {
+        text: `✅ Reloaded ${commandHandler.commands.size} commands in ${end - start}ms`
+      });
+    } catch (error) {
       await sock.sendMessage(chatId, {
-        text: `❌ Hot reload failed: ${err.message}`,
-        ...channelInfo
-      }, { quoted: message });
+        text: `❌ Reload failed: ${error.message}`
+      });
     }
   }
 };
