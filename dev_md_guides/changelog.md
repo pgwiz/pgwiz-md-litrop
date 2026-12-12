@@ -1,5 +1,24 @@
 # Changelog (dev_md_guides)
 
+## muse/port-pgwiz-fixes — 2026-12-12
+
+PGWIZ-MD fixes (through PR #22) ported to litrop, kept lite.
+
+- `lib/customBaileys.js` consolidated single home for non-upstream fixes;
+  `lib/baileys/*` thin shims. Terminal stay-up degraded (440 clears
+  nothing, 401 local only), encryption recovery per-device,
+  `resolveSelfJids` PN/LID, author-only `reactToStatus`.
+- SQLite session/sender-key verbatim + `repairLegacyRecordBuffers`
+  (SessionNotFound root cause); purge old Mongo/SQLite on
+  fresh/changed/unknown pairing; `FORCE_FRESH_SESSION` masked logging.
+- Autostatus fixes; `.statusmention off|notify|warn|kick` + `warnlimit`.
+- Removed log endpoints, dashboard/control UI, telemetry
+  (`lib/mongoLogger.js`, `/panel`, `/api/logs`, `/debug`, `.getcode`);
+  status page + `/ping` + `/health(z)` kept. No multi-session API added.
+- Default image `assets/default.jpg` (640px, 43KB) for menu +
+  connection message (image+caption, text fallback; `DEFAULT_IMAGE`).
+- Litrop kept: cache caps (1h/2000), light `sessionRegistry`, lazy plugins.
+
 ## muse/litrop-custom-baileys-light — 2026-12-12
 
 Lite brought onto the main bot's custom Baileys library, kept light.
