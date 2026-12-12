@@ -19,7 +19,7 @@ services:
     dockerfilePath: ./Dockerfile
     plan: free
     numInstances: 1
-    healthCheckPath: /health
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
