@@ -1,0 +1,18 @@
+# Branch guide
+
+- `main` — production. Never commit directly; work lands via PR review.
+- `muse/*` — agent work branches, one topic each, PR against `main`.
+  - `muse/custom-baileys-library` (2026-12-12): Baileys 7.2.1 exact pin +
+    custom library layer in `lib/baileys/`, reconnect taxonomy, LID identity,
+    scoped/atomic auth persistence, deployment readiness. See changelog.md.
+- `muse/litrop-custom-baileys-light` (2026-12-12, this repo): dual-apply of
+  the custom Baileys library + command fixes to Lite, lazy plugin loading,
+  light multi-session registry. See changelog.md.
+- Core file pairs: edit `index_raw.js` / `lib/messageHandler_raw.js`, then run
+  `node build.js` to regenerate `index.js` / `lib/messageHandler.js`. Both
+  copies must stay identical (`cmp index.js index_raw.js`).
+- Litrop (`pgwiz-md-litrop`) is a lite deployment variant with byte-identical
+  core files historically. Core fixes must be dual-applied there or it drifts;
+  dual-apply or it drifts.
+- Live bot (Koyeb/Render) is never deployed from a work branch. Deploy is a
+  deliberate decision after PR review + live pairing test.

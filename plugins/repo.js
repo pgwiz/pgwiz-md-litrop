@@ -15,14 +15,14 @@ module.exports = {
     const botName = (settings.botName || 'PGWIZ-MD').toUpperCase();
     const version = settings.version || '5.2.0';
     const channelLink = settings.channelLink || 'https://whatsapp.com/channel/0029Va8cpObHwXbDoZE9VY3K';
-    const repoTarget = 'pgwiz/pgwiz-md-litrop';
+    const repoTarget = 'pgwiz/PGWIZ-MD';
     const repoUrl = `https://github.com/${repoTarget}`;
 
     let repoData = {
       name: repoTarget,
       stars: '150+',
       forks: '420+',
-      size: '12.4 MB',
+      size: '18.5 MB',
       updated: 'Recently',
       url: repoUrl
     };

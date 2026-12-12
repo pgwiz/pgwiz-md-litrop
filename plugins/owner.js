@@ -60,6 +60,7 @@ ${DIVIDER}`;
 
       const { buttons: _ignoredButtons, ...safeChannelInfo } = channelInfo;
 
+      // Dispatch via sendButtons / nativeFlow or fallback gracefully
       try {
         if (typeof sock.sendButtons === 'function') {
           return await sock.sendButtons(chatId, {

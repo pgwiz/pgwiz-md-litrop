@@ -25,13 +25,13 @@ module.exports = {
 
     const text = `*✩ ${botName} VERSION ✩*
 ${DIVIDER}
-📦 *Edition:* Lightweight Edition (pgwiz-md-litrop)
+📦 *Edition:* Full Featured (PGWIZ-MD Main)
 🚀 *Version:* v${version}
 🤖 *Bot:* ${botName}
 🌍 *Mode:* ${mode.toUpperCase()}
 ⏱️ *Uptime:* ${uptimeStr}
 ${DIVIDER}
-🔗 *Repository:* https://github.com/pgwiz/pgwiz-md-litrop
+🔗 *Repository:* https://github.com/pgwiz/PGWIZ-MD
 ${DIVIDER}`;
 
     await sock.sendMessage(chatId, {
