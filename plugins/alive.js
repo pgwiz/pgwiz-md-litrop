@@ -65,7 +65,7 @@ module.exports = {
           const path = require('path');
           commandCount = fs.readdirSync(path.join(__dirname, '../plugins')).filter(f => f.endsWith('.js')).length;
         } catch {
-          commandCount = 69;
+          commandCount = 227;
         }
       }
 

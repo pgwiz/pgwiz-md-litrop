@@ -39,8 +39,12 @@ module.exports = {
 
       const filePath = path.join(pluginDir, filename);
       if (!fs.existsSync(filePath)) {
+        const available = fs.readdirSync(pluginDir)
+          .filter(f => f.endsWith('.js'))
+          .map(f => f.replace('.js', ''));
+
         return await sock.sendMessage(chatId, {
-          text: `🗃️ Plugin *${filename}* does not exist.`
+          text: `🗃️ Plugin *${filename}* does not exist.\n\nTip: Use \`.list\` or check existing plugin names.`
         }, { quoted: message });
       }
 
