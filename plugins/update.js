@@ -18,7 +18,7 @@ async function hasGitRepo() {
   if (!fs.existsSync(gitDir)) {
     try {
       await run('git init');
-      await run('git remote add origin https://github.com/pgwiz/pgwiz-md-litrop.git').catch(() => {});
+      await run('git remote add origin https://github.com/pgwiz/PGWIZ-MD.git').catch(() => {});
       return true;
     } catch {
       return false;
@@ -37,7 +37,7 @@ async function isHerokuEnv() {
 }
 
 async function updateViaGit() {
-  await run('git remote set-url origin https://github.com/pgwiz/pgwiz-md-litrop.git').catch(() => { });
+  await run('git remote set-url origin https://github.com/pgwiz/PGWIZ-MD.git').catch(() => { });
   const oldRev = (await run('git rev-parse HEAD').catch(() => 'unknown')).trim();
   await run('git fetch --all --prune');
   const newRev = (await run('git rev-parse origin/main')).trim();
@@ -182,12 +182,10 @@ function performHotReload() {
       }
     });
 
-    // Re-require settings
     try {
       require('../settings');
     } catch {}
 
-    // Run garbage collection if enabled
     if (global.gc) {
       try { global.gc(); } catch {}
     }
@@ -281,7 +279,6 @@ module.exports = {
       const reloadedCount = performHotReload();
       changesSummary += `\n\n⚡ *Hot Reload Active:* Refreshed in-memory without disconnecting!`;
 
-      // Get latest version
       try {
         delete require.cache[require.resolve('../settings')];
         const newSettings = require('../settings');
@@ -294,7 +291,6 @@ module.exports = {
         ...channelInfo
       }, { quoted: message });
 
-      // Only perform cold process exit if explicitly requested
       if (isColdRequested && hasUpdates) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         process.exit(0);

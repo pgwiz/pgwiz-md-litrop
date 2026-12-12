@@ -1,7 +1,7 @@
 
 module.exports = {
   command: 'channelid',
-  aliases: ['newsletterid', 'channel', 'chanell', 'chanellid'],
+  aliases: ['newsletterid'],
   category: 'general',
   description: 'Get the internal JID of a WhatsApp Channel',
   usage: '.channelid <url>',

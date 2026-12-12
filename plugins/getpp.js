@@ -1,6 +1,6 @@
 module.exports = {
   command: 'getpp',
-  aliases: ['dlpp', 'profilepic', 'getdp', 'pp'],
+  aliases: ['dlpp', 'profilepic', 'getdp'],
   category: 'general',
   description: 'Get user profile picture',
   usage: '.getpp @user or reply or number',

@@ -2,7 +2,7 @@
 // Lazy-loaded: const FormData = require('form-data');
 const fs = require('fs');
 const path = require('path');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 module.exports = {
   command: 'readqr',
@@ -54,7 +54,7 @@ module.exports = {
         { headers: form.getHeaders(), timeout: 20000 }
       );
 
-      try { fs.unlinkSync(tempFile); } catch (_) {}
+      fs.unlinkSync(tempFile);
 
       const decodedText = res?.data?.[0]?.symbol?.[0]?.data;
       const errorText = res?.data?.[0]?.symbol?.[0]?.error;
