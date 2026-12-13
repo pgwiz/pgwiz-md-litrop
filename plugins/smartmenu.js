@@ -1,4 +1,4 @@
-const listPlugin = require('./list');
+const listPlugin = require('./menu');
 
 module.exports = {
   command: 'smenu',
