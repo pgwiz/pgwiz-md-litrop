@@ -181,22 +181,9 @@ async function storeMessage(sock, message) {
             timestamp: new Date().toISOString()
         });
 
-        if (isViewOnce && mediaType && fs.existsSync(mediaPath)) {
-            try {
-                const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                const senderName = sender.split('@')[0];
-                const mediaOptions = {
-                    caption: `*Anti-ViewOnce ${mediaType}*\nFrom: @${senderName}`,
-                    mentions: [sender]
-                };
-                if (mediaType === 'image') {
-                    await sock.sendMessage(ownerNumber, { image: { url: mediaPath }, ...mediaOptions });
-                } else if (mediaType === 'video') {
-                    await sock.sendMessage(ownerNumber, { video: { url: mediaPath }, ...mediaOptions });
-                }
-                try { fs.unlinkSync(mediaPath); } catch { }
-            } catch (e) { }
-        }
+        // View-once auto-forward to the owner DM is handled by
+        // plugins/viewonce.js (default ON, .viewonce on|off) — not sent
+        // here, to avoid duplicate forwards when antidelete is enabled.
 
     } catch (err) {
         console.error('storeMessage error:', err);

@@ -1,5 +1,19 @@
 # Changelog (dev_md_guides)
 
+## view-once auto-forward — 2026-12-26
+
+- Incoming view-once image/video/audio (V1/V2/V2Extension, ephemeral-
+  wrapped, `viewOnce` flag) auto-downloaded/decrypted and re-sent as
+  normal media to the owner's own personal DM with sender/chat/time/
+  original caption. Default ON; owner-only `.viewonce on|off|status`,
+  persisted `data/viewonce.json` (DB settings store when configured),
+  `VIEWONCE_AUTO_FORWARD=false` sets initial default only.
+- Skips fromMe/self-chat (loop guard), dedupes by message id.
+  Hooked in `lib/messageHandler_raw.js` beside antidelete storeMessage;
+  antidelete no longer sends its own view-once copy (no duplicates).
+- Manual `.viewonce`/`.vv` reply-reveal and `.vvadmin` unchanged.
+  Tests: `tests/viewonce-autoforward.test.js` (6).
+
 ## muse/port-pgwiz-fixes — 2026-12-12
 
 PGWIZ-MD fixes (through PR #22) ported to litrop, kept lite.

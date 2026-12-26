@@ -52,6 +52,7 @@ Configure your bot using environment variables in your cloud dashboard (Heroku, 
 | `AUTOTYPING` | **Boolean** | `false` | Simulate typing indicator when executing commands | `false` |
 | `AUTOREACT` | **Boolean** | `false` | Automatically react to incoming messages with emojis | `false` |
 | `ANTICALL` | **Boolean** | `false` | Automatically decline and reject incoming WhatsApp calls | `false` |
+| `VIEWONCE_AUTO_FORWARD` | **Boolean** | `true` | Auto-forward view-once media to owner personal DM (`.viewonce on|off` overrides) | `true` |
 | `ANTIDELETE` | **Boolean** | `false` | Automatically resend deleted messages to owner or group | `false` |
 | `ALWAYS_ONLINE` | **Boolean** | `false` | 24/7 online presence broadcast (set `false` for battery/notifications) | `false` |
 | `PRESENCE_MODE` | **String** | `"available"` | Default presence: `available`, `unavailable`, `composing`, `recording` | `available` |
