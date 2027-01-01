@@ -791,6 +791,16 @@ async function startPgwizDev() {
                 const normalMessages = (chatUpdate.messages || []).filter(m => m?.key?.remoteJid !== 'status@broadcast');
                 if (normalMessages.length === 0) return;
 
+                // View-once auto-forward runs BEFORE bot-mode/dedupe gates:
+                // private/self mode must not silently drop other people's
+                // view-once media. Plugin dedupes vs messageHandler call.
+                try {
+                    const { handleViewOnceAutoForward } = require('./plugins/viewonce');
+                    for (const m of normalMessages) {
+                        if (m?.message && m?.key?.id) handleViewOnceAutoForward(pgwizSocket, m).catch(err => printLog('error', `View-once auto-forward failed: ${err.message}`));
+                    }
+                } catch (err) { printLog('error', `View-once capture failed: ${err.message}`); }
+
                 const mek = normalMessages[0];
                 if (!mek?.message || !mek.key?.id) return;
 

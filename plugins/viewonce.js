@@ -118,6 +118,20 @@ function resolveSelfJid(sock) {
   return own || '';
 }
 
+async function resolveSelfJidAsync(sock) {
+  const own = normalizeJid(sock?.user?.id);
+  if (own.endsWith('@s.whatsapp.net')) return own;
+  const lid = normalizeJid(sock?.user?.lid) || (own.endsWith('@lid') ? own : '');
+  if (lid) {
+    try {
+      const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+      const n = normalizeJid(pn);
+      if (n.endsWith('@s.whatsapp.net')) return n;
+    } catch {}
+  }
+  return resolveSelfJid(sock);
+}
+
 function isSelfChat(sock, remoteJid) {
   const remote = normalizeJid(remoteJid);
   if (!remote) return true;
@@ -142,9 +156,10 @@ async function downloadMedia(mediaMessage, mediaType, deps = {}) {
 async function retrieveViewOnce(sock, message, ctx, chatId, deps = {}) {
   const vm = require('../lib/viewOnceMedia');
   const original = await vm.resolveOriginal(sock, message, ctx, chatId, deps);
-  const opts = deps.downloadContentFromMessage
-    ? { loader: { downloadContentFromMessage: deps.downloadContentFromMessage } }
-    : {};
+  const opts = deps.loader ? { loader: deps.loader }
+    : deps.downloadContentFromMessage
+      ? { loader: { downloadContentFromMessage: deps.downloadContentFromMessage } }
+      : {};
   return vm.downloadViewOnce(sock, original, opts);
 }
 
@@ -182,6 +197,8 @@ async function buildCaption(sock, message, mediaType, originalCaption) {
 const forwardedIds = new Set();
 
 async function handleViewOnceAutoForward(sock, message, deps = {}) {
+  let dedupeKey = null;
+  let selfJid = '';
   try {
     if (!message?.key?.id) return false;
     const found = extractViewOnceMedia(message);
@@ -195,12 +212,13 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
     const config = await loadViewOnceConfig(deps);
     if (!config.enabled) return false;
 
-    const dedupeKey = `${message.key.remoteJid}_${message.key.id}`;
+    dedupeKey = `${message.key.remoteJid}_${message.key.id}`;
     if (forwardedIds.has(dedupeKey)) return false;
     forwardedIds.add(dedupeKey);
     if (forwardedIds.size > 5000) forwardedIds.clear();
 
-    const selfJid = resolveSelfJid(sock);
+    selfJid = await resolveSelfJidAsync(sock);
+    console.log(`[VIEWONCE] auto-forward ${found.mediaType} id=…${String(message.key.id).slice(-4)}`);
     if (!selfJid) return false;
 
     const caption = await buildCaption(sock, message, found.mediaType, found.caption);
@@ -208,7 +226,7 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
       await sock.sendMessage(selfJid, { text: `${caption}\n\n${found.text}` });
       return true;
     }
-    const buffer = deps.downloadContentFromMessage
+    const buffer = (deps.downloadContentFromMessage && !deps.loader)
       ? await downloadMedia(found.mediaMessage, found.mediaType, deps)
       : (await retrieveViewOnce(sock, message, null, message.key.remoteJid, deps)).buffer;
 
@@ -235,7 +253,12 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
     }
     return true;
   } catch (error) {
+    if (dedupeKey) forwardedIds.delete(dedupeKey); // allow retry, never silent-drop
     console.error('View-once auto-forward failed:', error.message);
+    try {
+      const target = selfJid || await resolveSelfJidAsync(sock);
+      if (target) await sock.sendMessage(target, { text: `⚠️ View-once auto-forward failed (${String(error?.message || error).replace(/https?:\/\/\S+/g, '<url>').slice(0, 160)}). Reply to it with .vv to retry.` });
+    } catch {}
     return false;
   }
 }
@@ -318,7 +341,7 @@ module.exports = {
 
       let targetDestination = chatId;
       if (isToOwner) {
-        targetDestination = resolveSelfJid(sock);
+        targetDestination = await resolveSelfJidAsync(sock);
         if (!targetDestination) {
           await sock.sendMessage(chatId, {
             text: '❌ Main admin / owner number is not configured in settings.'
@@ -375,5 +398,6 @@ module.exports = {
   loadViewOnceConfig,
   saveViewOnceConfig,
   resolveSelfJid,
+  resolveSelfJidAsync,
   isSelfChat,
 };

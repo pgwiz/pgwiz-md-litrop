@@ -2,6 +2,11 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.5] - 2027-01-02
+
+### Fixed
+- **View-once auto-forward silent drop**: auto-forward passed no quoted context and resolveOriginal returned an empty quoted shell, so download had no url/directPath/mediaKey and nothing reached personal DM. Now downloads the original; capture runs before bot-mode/dedupe gates; failures notify personal DM and allow retry; self DM resolves LID->PN.
+
 ## [5.4.4] - 2027-01-02
 
 ### Changed

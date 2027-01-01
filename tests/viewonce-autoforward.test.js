@@ -111,3 +111,33 @@ test('toggle is owner-only and persists on/off/status', async () => {
   assert.match(sock.sent.at(-1).content.text, /ON/);
   assert.equal((await viewonce.loadViewOnceConfig()).enabled, true);
 });
+
+test('regression: auto-forward downloads original (no quoted ctx, url/mediaKey present)', async () => {
+  const sock = fakeSock();
+  let seen = null;
+  const loader = { downloadContentFromMessage: async (media, type) => {
+    seen = { media, type };
+    return (async function* () { yield Buffer.from('orig-img'); })();
+  } };
+  const m = msg({ viewOnceMessageV2: { message: { imageMessage: {
+    url: 'https://example.invalid/x', directPath: '/x', mediaKey: Buffer.alloc(32, 1), viewOnce: true } } } });
+  const ok = await viewonce.handleViewOnceAutoForward(sock, m,
+    { loadConfig: async () => ({ enabled: true }), loader });
+  assert.equal(ok, true);
+  assert.equal(seen.type, 'image');
+  assert.ok(seen.media.url || seen.media.directPath);
+  assert.equal(sock.sent[0].content.image.toString(), 'orig-img');
+});
+
+test('failure notifies self DM and allows retry (no silent drop)', async () => {
+  const sock = fakeSock();
+  const bad = { loadConfig: async () => ({ enabled: true }),
+    loader: { downloadContentFromMessage: async () => { throw new Error('boom'); } } };
+  const m = msg({ viewOnceMessageV2: { message: { imageMessage: {
+    url: 'https://example.invalid/x', mediaKey: Buffer.alloc(32, 1) } } } });
+  assert.equal(await viewonce.handleViewOnceAutoForward(sock, m, bad), false);
+  assert.match(sock.sent.at(-1).content.text, /auto-forward failed/);
+  const good = { loadConfig: async () => ({ enabled: true }),
+    loader: { downloadContentFromMessage: async () => (async function* () { yield Buffer.from('ok'); })() } };
+  assert.equal(await viewonce.handleViewOnceAutoForward(sock, m, good), true);
+});
