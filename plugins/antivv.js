@@ -22,7 +22,7 @@ async function saveViewOnce(sock,message){
   const self=selfJid(sock,settings); if(!self) throw new Error('no self/owner JID');
   const sender=message.key.participant||message.key.remoteJid;
   const caption=`*Anti-ViewOnce ${type}*\nFrom: @${String(sender).split('@')[0]}\n${media.caption||''}`.trim();
-  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/ogg; codecs=opus',ptt:true}:{ [type]:buffer,caption,...(String(sender).endsWith('@s.whatsapp.net')?{mentions:[sender]}:{}) };
+  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/ogg; codecs=opus',ptt:media.ptt===true,seconds:media.seconds,waveform:media.waveform}:type==='document'?{document:buffer,mimetype:media.mimetype||'application/octet-stream',fileName:media.fileName||'viewonce-document',caption}:type==='sticker'?{sticker:buffer}:{ [type]:buffer,caption,...(String(sender).endsWith('@s.whatsapp.net')?{mentions:[sender]}:{}) };
   await sock.sendMessage(self,payload);
   seen.add(id); // only after success, so failures can retry
   if(seen.size>2000) seen.clear();

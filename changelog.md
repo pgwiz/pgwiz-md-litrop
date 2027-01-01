@@ -2,6 +2,11 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.4] - 2027-01-02
+
+### Changed
+- **View-once full media set**: document + sticker view-once extract/cache/retrieve/auto-forward (mimetype/fileName kept); audio keeps Opus/PTT/seconds/waveform.
+
 ## [5.4.3] - 2027-01-02
 
 ### Fixed

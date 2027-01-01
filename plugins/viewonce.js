@@ -70,6 +70,8 @@ function extractViewOnceMedia(message) {
     || mediaNode.imageMessage?.viewOnce === true
     || mediaNode.videoMessage?.viewOnce === true
     || mediaNode.audioMessage?.viewOnce === true
+    || mediaNode.documentMessage?.viewOnce === true
+    || mediaNode.stickerMessage?.viewOnce === true
     || mediaNode.extendedTextMessage?.viewOnce === true;
   if (!isViewOnce) return null;
 
@@ -89,6 +91,12 @@ function extractViewOnceMedia(message) {
   }
   if (mediaNode.audioMessage) {
     return { mediaType: 'audio', mediaMessage: mediaNode.audioMessage, caption: '' };
+  }
+  if (mediaNode.documentMessage) {
+    return { mediaType: 'document', mediaMessage: mediaNode.documentMessage, caption: mediaNode.documentMessage.caption || '' };
+  }
+  if (mediaNode.stickerMessage) {
+    return { mediaType: 'sticker', mediaMessage: mediaNode.stickerMessage, caption: '' };
   }
   return null;
 }
@@ -208,6 +216,11 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
       await sock.sendMessage(selfJid, { image: buffer, caption });
     } else if (found.mediaType === 'video') {
       await sock.sendMessage(selfJid, { video: buffer, caption });
+    } else if (found.mediaType === 'document') {
+      await sock.sendMessage(selfJid, { document: buffer, mimetype: found.mediaMessage.mimetype || 'application/octet-stream', fileName: found.mediaMessage.fileName || 'viewonce-document', caption });
+    } else if (found.mediaType === 'sticker') {
+      await sock.sendMessage(selfJid, { text: caption });
+      await sock.sendMessage(selfJid, { sticker: buffer });
     } else {
       // Audio carries no caption on WhatsApp: send the info text, then the
       // real audio as a normal (replayable) voice note / audio file.
@@ -286,7 +299,7 @@ module.exports = {
       let mediaMessage = found?.mediaMessage || null;
       let caption = found?.caption || '';
       if (!mediaMessage && quoted) {
-        for (const [type, node] of [['image', quoted.imageMessage], ['video', quoted.videoMessage], ['audio', quoted.audioMessage]]) {
+        for (const [type, node] of [['image', quoted.imageMessage], ['video', quoted.videoMessage], ['audio', quoted.audioMessage], ['document', quoted.documentMessage], ['sticker', quoted.stickerMessage]]) {
           if (node && node.fileLength) {
             mediaType = type;
             mediaMessage = node;
@@ -298,7 +311,7 @@ module.exports = {
 
       if (!mediaType || !mediaMessage) {
         await sock.sendMessage(chatId, {
-          text: '❌ Please reply to a valid view-once text, image, video, or voice note.\nToggle auto-forward: `.viewonce on|off|status`'
+          text: '❌ Please reply to a valid view-once text, image, video, voice note, document, or sticker.\nToggle auto-forward: `.viewonce on|off|status`'
         }, { quoted: message });
         return;
       }
@@ -337,6 +350,10 @@ module.exports = {
         messageContent = { video: buffer, caption: prefixCaption + (caption || '') };
       } else if (mediaType === 'audio') {
         messageContent = { audio: buffer, mimetype: mediaMessage.mimetype || 'audio/ogg; codecs=opus', ptt: mediaMessage.ptt === true, seconds: mediaMessage.seconds, waveform: mediaMessage.waveform };
+      } else if (mediaType === 'document') {
+        messageContent = { document: buffer, mimetype: mediaMessage.mimetype || 'application/octet-stream', fileName: mediaMessage.fileName || 'viewonce-document', caption: prefixCaption + (caption || '') };
+      } else if (mediaType === 'sticker') {
+        messageContent = { sticker: buffer };
       }
 
       await sock.sendMessage(targetDestination, messageContent);

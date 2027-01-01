@@ -56,3 +56,14 @@ test('persistentLog: redact + tail', async () => {
   const lines = await plog.readTail(10);
   assert.ok(lines.some(l => l.includes('[TEST] persistent hello')), 'log line persisted');
 });
+
+test('viewonce document + sticker extract/retrieve keep mimetype', async () => {
+  for (const [node, type] of [
+    [{ documentMessage: { viewOnce: true, mimetype: 'application/pdf', fileName: 'a.pdf' } }, 'document'],
+    [{ stickerMessage: { viewOnce: true, mimetype: 'image/webp' } }, 'sticker'],
+  ]) {
+    const found = viewonce.extractViewOnceMedia({ message: { viewOnceMessageV2: { message: node } } });
+    assert.equal(found.mediaType, type);
+    assert.equal(vm.extract({ message: { viewOnceMessageV2: { message: node } } }).type, type);
+  }
+});
