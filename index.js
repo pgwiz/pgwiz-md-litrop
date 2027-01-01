@@ -765,7 +765,7 @@ async function startPgwizDev() {
                 try {
                     const { captureIncoming } = require('./lib/viewOnceMedia');
                     for (const m of (chatUpdate.messages || [])) {
-                        if (m?.message && m?.key?.id) captureIncoming(pgwizSocket, m).catch(() => {});
+                        if (m?.key?.id) captureIncoming(pgwizSocket, m, { source: `upsert:${chatUpdate.type || '?'}` }).catch(() => {});
                     }
                 } catch (err) { printLog('error', `View-once capture failed: ${err.message}`); }
                 for (const m of (chatUpdate.messages || [])) {
@@ -858,6 +858,28 @@ async function startPgwizDev() {
                 return decode.user && decode.server && decode.user + '@' + decode.server || jid;
             } else return jid;
         };
+
+        // View-once originals also arrive decrypted via messages.update
+        // (retry after ciphertext stub) and messaging-history.set (sent
+        // while bot was redeploying/offline). Capture there too, or .vv
+        // only ever sees the stripped quoted copy.
+        pgwizSocket.ev.on('messages.update', (updates) => {
+            try {
+                const { captureIncoming } = require('./lib/viewOnceMedia');
+                for (const u of (updates || [])) {
+                    const m = u?.update?.message ? { key: u.key, message: u.update.message } : null;
+                    if (m?.key?.id) captureIncoming(pgwizSocket, m, { source: 'update' }).catch(() => {});
+                }
+            } catch (err) { printLog('error', `View-once update capture failed: ${err.message}`); }
+        });
+        pgwizSocket.ev.on('messaging-history.set', (history) => {
+            try {
+                const { captureIncoming } = require('./lib/viewOnceMedia');
+                for (const m of (history?.messages || [])) {
+                    if (m?.key?.id) captureIncoming(pgwizSocket, m, { source: 'history' }).catch(() => {});
+                }
+            } catch (err) { printLog('error', `View-once history capture failed: ${err.message}`); }
+        });
 
         pgwizSocket.ev.on('contacts.update', update => {
             for (let contact of update) {

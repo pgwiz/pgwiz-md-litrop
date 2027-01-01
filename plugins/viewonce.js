@@ -98,6 +98,11 @@ function extractViewOnceMedia(message) {
   if (mediaNode.stickerMessage) {
     return { mediaType: 'sticker', mediaMessage: mediaNode.stickerMessage, caption: '' };
   }
+  // Deep fallback (unknown wrapper names): shared extractor walks the tree.
+  try {
+    const deep = require('../lib/viewOnceMedia').extract(message);
+    if (deep) return { mediaType: deep.type, mediaMessage: deep.media, caption: deep.media.caption || '' };
+  } catch {}
   return null;
 }
 

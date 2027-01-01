@@ -94,3 +94,19 @@ test('viewonce captureIncoming persists buffer; .vv survives cache wipe (redeplo
   await viewonce.handler(sock, reply, [], { chatId: '254711111111@s.whatsapp.net', invokedCmd: 'vv' });
   assert.equal(sent[0].image.toString(), 'CAPTURED');
 });
+
+test('viewonce capture: deep/unknown wrapper + history/update shapes extract', async () => {
+  const unknown = { key: { id: 'VO200', remoteJid: '254711111111@s.whatsapp.net' },
+    message: { futureProofMessage: { message: { viewOnceMessageV2: { message: { imageMessage: {
+      url: 'https://example.invalid/x', directPath: '/v/x', mediaKey: Buffer.alloc(32, 3) } } } } } } };
+  assert.equal(vm.extract(unknown)?.type, 'image');
+  assert.match(vm.shapeOf(unknown), /futureProofMessage>viewOnceMessageV2>imageMessage/);
+  const loader = { downloadContentFromMessage: async () => (async function* () { yield Buffer.from('HIST'); })() };
+  const got = await vm.captureIncoming({}, unknown, { loader, source: 'history' });
+  assert.equal(got.buffer.toString(), 'HIST');
+  assert.equal(vm.getPersisted('VO200')?.buffer.toString(), 'HIST');
+  // Normal (non-view-once) media must NOT capture
+  assert.equal(vm.extract({ message: { imageMessage: { url: 'u', mediaKey: Buffer.alloc(32) } } }), null);
+  // Ciphertext stub: no throw, no capture
+  assert.equal(await vm.captureIncoming({}, { key: { id: 'VO201', remoteJid: 'x@s.whatsapp.net' }, messageStubType: 2 }, { source: 'upsert:notify' }), null);
+});

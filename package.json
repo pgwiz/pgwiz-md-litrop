@@ -1,6 +1,6 @@
 {
   "name": "pgwiz-md-litrop",
-  "version": "5.4.6",
+  "version": "5.4.7",
   "description": "PGWIZ-MD Lite (litrop) \u2014 light WhatsApp bot for small servers",
   "main": "index.js",
   "directories": {

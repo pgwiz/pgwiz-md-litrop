@@ -2,6 +2,9 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.7] - 2027-01-02
+- View-once capture on messages.update + messaging-history.set too (offline/redeploy delivery), deep unknown-wrapper extract, stub/shape logging with source.
+
 ## [5.4.6] - 2027-01-02
 - View-once deep capture: original incoming downloaded+persisted at messages.upsert before all gates; .vv survives restart/redeploy; masked shape logs.
 
