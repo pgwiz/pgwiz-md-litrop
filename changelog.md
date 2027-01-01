@@ -2,6 +2,14 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.2] - 2027-01-02
+
+### Fixed
+- **AutoStatus skipped statuses**: offline/history (`append`) statuses older than 15 min are now viewed (not reacted) instead of skipped; unknown stub types (e.g. FUTUREPROOF) and sender-key-only packets fall back to view/react by key instead of permanent skip; view is awaited with retries + direct read-receipt fallback and transient view/react failures retry 3 rounds instead of dropping; batches process with bounded concurrency (8) instead of serial 3.5-8s each; statuses excluded from poison-ciphertext dequeue; skip reasons always logged.
+
+### Changed
+- **`.sticker` merged `.stsnd`**: one command, sound auto-detected (video audio attaches, image/video without sound source stays plain, words = TTS). `.stsnd` alias and `.sticker f` force sound. Audio cap raised to 30s (mono Opus, 950KB hard cap).
+
 ## [5.4.1] - 2027-01-01
 
 ### Fixed

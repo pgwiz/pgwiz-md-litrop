@@ -1,13 +1,16 @@
 const { toAnimatedWebp, toOggOpus, hasAudioStream } = require('../lib/soundSticker');
 
-// .stsnd — sticker with sound (WhatsApp sound stickers, Dec 2026)
-//   Reply to a video          -> animated sticker + the video's own sound
+// .sticker — one sticker command, sound auto-detected (merged .stsnd)
+//   Reply to video WITH audio   -> sound sticker (video's own sound)
+//   Reply to video, no audio    -> plain animated sticker
 //   Reply to image/sticker
-//     + .stsnd <words>        -> sticker + spoken words (TTS)
-//   Reply to image/sticker    -> sticker + default PGWIZ sound
+//     + .sticker <words>        -> sticker + spoken words (TTS)
+//   Reply to image/sticker      -> plain sticker
+//   .stsnd (alias) or `.sticker f` forces sound: no source -> PGWIZ TTS.
+// Audio cap: first 30s, mono 48kHz Opus 64kbps (~240KB), hard cap 950KB;
+// sticker animated 512x512 WebP, cap 950KB. (Baileys cap <=1MB/<=30s.)
 // Requires Baileys >= 7.2.2 (native { sticker, sound } send).
-// Recipients need a WhatsApp version/account with sound stickers enabled;
-// others see a silent sticker. Tap the speaker icon to play.
+// Recipients need sound stickers enabled; others see a silent sticker.
 
 function unwrap(message) {
   let node = message?.message;
@@ -50,13 +53,16 @@ async function ttsBuffer(text, deps = {}) {
   return Buffer.from(res.data);
 }
 
-async function buildSoundSticker(sock, message, args, deps = {}) {
+async function buildSoundSticker(sock, message, args, deps = {}, forceSound = false) {
   const quoted = quotedNode(message);
   const own = unwrap(message);
   const source = quoted && (quoted.videoMessage || quoted.imageMessage || quoted.stickerMessage)
     ? quoted
     : own;
-  const words = (args || []).join(' ').trim();
+  const argList = [...(args || [])];
+  // `.sticker f` / `.sticker force` forces sound even with no sound source
+  if (argList.length && /^(f|force)$/i.test(argList[0])) { forceSound = true; argList.shift(); }
+  const words = argList.join(' ').trim();
 
   if (source.videoMessage) {
     const video = await download(source.videoMessage, 'video', deps);
@@ -64,10 +70,9 @@ async function buildSoundSticker(sock, message, args, deps = {}) {
       toAnimatedWebp(video, 'mp4'),
       (async () => {
         if (words) return toOggOpus(await ttsBuffer(words, deps), 'mp3');
-        if (!(await hasAudioStream(video, 'mp4'))) {
-          return toOggOpus(await ttsBuffer('PGWIZ', deps), 'mp3');
-        }
-        return toOggOpus(video, 'mp4');
+        if (await hasAudioStream(video, 'mp4')) return toOggOpus(video, 'mp4');
+        // Auto-detect: silent video -> plain sticker (.stsnd forces TTS)
+        return forceSound ? toOggOpus(await ttsBuffer('PGWIZ', deps), 'mp3') : null;
       })(),
     ]);
     return { sticker, sound };
@@ -82,7 +87,9 @@ async function buildSoundSticker(sock, message, args, deps = {}) {
     const img = await download(imageMedia, kind, deps);
     const [sticker, sound] = await Promise.all([
       toAnimatedWebp(img, ext),
-      toOggOpus(await ttsBuffer(words || 'PGWIZ', deps), 'mp3'),
+      (words || forceSound)
+        ? toOggOpus(await ttsBuffer(words || 'PGWIZ', deps), 'mp3')
+        : Promise.resolve(null),
     ]);
     return { sticker, sound };
   }
@@ -91,29 +98,30 @@ async function buildSoundSticker(sock, message, args, deps = {}) {
 }
 
 module.exports = {
-  command: 'stsnd',
-  aliases: ['soundsticker', 'stickerwithsound', 'stsound'],
+  command: 'sticker',
+  aliases: ['s', 'stsnd', 'soundsticker', 'stickerwithsound', 'stsound'],
   category: 'stickers',
-  description: 'Create a sticker with sound (reply to a video, or image + words)',
-  usage: 'Reply to video + .stsnd | Reply to image + .stsnd <words>',
+  description: 'Create a sticker; sound auto-detected from video audio or words',
+  usage: 'Reply to video/image + .sticker [f] [words] | .stsnd forces sound',
 
   async handler(sock, message, args, context = {}) {
     const chatId = context.chatId || message.key.remoteJid;
     try {
-      const built = await buildSoundSticker(sock, message, args, context.deps || {});
+      const invoked = String(context.invokedCmd || context.commandName || '').toLowerCase();
+      const forceSound = ['stsnd', 'soundsticker', 'stickerwithsound', 'stsound'].includes(invoked);
+      const built = await buildSoundSticker(sock, message, args, context.deps || {}, forceSound);
       if (!built) {
         return sock.sendMessage(chatId, {
-          text: '🔊 *Sticker with sound*\n\n• Reply to a *video* with `.stsnd` — sticker plays the video sound\n• Reply to an *image/sticker* with `.stsnd <words>` — sticker speaks the words\n\nTap the speaker icon on the sticker to hear it.',
+          text: '🎭 *Sticker* (sound auto-detected)\n\n• Reply to a *video* with `.sticker` — if it has audio, the sticker plays it\n• Reply to an *image/sticker* with `.sticker <words>` — sticker speaks the words\n• No sound source — plain sticker (`.stsnd` forces sound)\n\nTap the speaker icon on a sound sticker to hear it.',
         }, { quoted: message });
       }
-      return sock.sendMessage(chatId, {
-        sticker: built.sticker,
-        sound: built.sound,
-      }, { quoted: message });
+      return sock.sendMessage(chatId, built.sound
+        ? { sticker: built.sticker, sound: built.sound }
+        : { sticker: built.sticker }, { quoted: message });
     } catch (err) {
       console.error('stsnd error:', err);
       return sock.sendMessage(chatId, {
-        text: `❌ *Sound sticker failed:* ${err.message || err}`,
+        text: `❌ *Sticker failed:* ${err.message || err}`,
       }, { quoted: message });
     }
   },

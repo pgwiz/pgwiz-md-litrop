@@ -743,6 +743,15 @@ const inFlightStatusKeys = new Set();
 const pendingStubStatuses = new Map(); // msgId -> timeout handle
 const revokedStatusIds = new Set();
 const STATUS_MAX_AGE_SEC = 24 * 60 * 60;
+// Offline/history ('append') statuses older than this are VIEWED but not
+// reacted to: previously main skipped them entirely after 15 min, so any
+// status posted while the bot was offline/reconnecting was never viewed.
+const APPEND_REACT_MAX_AGE_SEC = 15 * 60;
+function isOldAppendStatus(msg, upsertType) {
+    if (upsertType !== 'append') return false;
+    const ts = getStatusTimestamp(msg);
+    return !!ts && (Date.now() / 1000 - ts) > APPEND_REACT_MAX_AGE_SEC;
+}
 const STUB_FALLBACK_MS = 6000;
 const NON_CONTENT_KEYS = new Set([
     'senderKeyDistributionMessage', 'messageContextInfo', 'protocolMessage',
@@ -763,7 +772,18 @@ function unwrapStatusMessage(m) {
 }
 
 function statusMsgId(key) {
-    return `${key.participant || ''}:${key.id}`;
+    // Normalize device suffix: same status re-emitted as 123:5@lid and 123@lid
+    // must dedupe to one entry, not two.
+    return `${(key.participant || '').replace(/:\d+@/, '@')}:${key.id}`;
+}
+
+function normalizedStatusKey(key) {
+    return {
+        remoteJid: 'status@broadcast',
+        id: key.id,
+        participant: (key.participant || '').replace(/:\d+@/, '@'),
+        fromMe: false
+    };
 }
 
 function getStatusTimestamp(msg) {
@@ -783,12 +803,28 @@ function getStatusSkipReason(msg, sock) {
     const ts = getStatusTimestamp(msg);
     if (ts && (Date.now() / 1000 - ts) > STATUS_MAX_AGE_SEC) return 'stale';
     if (revokedStatusIds.has(key.id)) return 'revoked';
-    if (msg.messageStubType) return msg.messageStubType === 2 ? 'ciphertext' : `stub:${msg.messageStubType}`;
+    if (msg.messageStubType) {
+        // StubType 1 = REVOKE (deleted). Every other stub (CIPHERTEXT=2,
+        // FUTUREPROOF=3, identity/verified transitions, ...) used to be
+        // skipped permanently here -- that silently dropped real statuses.
+        // View/react only need the key, so treat them like ciphertext:
+        // wait for a decrypted copy, else fall back to the placeholder key.
+        return msg.messageStubType === 1 ? 'protocol/revoke' : 'ciphertext';
+    }
     const content = unwrapStatusMessage(msg.message);
     if (!content || typeof content !== 'object') return 'ciphertext';
     if (content.protocolMessage) return 'protocol/revoke';
     const types = Object.keys(content).filter(k => !NON_CONTENT_KEYS.has(k));
-    if (types.length === 0) return 'no-content';
+    if (types.length === 0) {
+        // Reaction/poll/pin-only packets are not statuses. Sender-key /
+        // context-only packets often precede the real status with the same
+        // id; if no copy follows, fall back to viewing by key instead of
+        // dropping it forever.
+        const keys = Object.keys(content);
+        const onlyKeyMaterial = keys.every(k =>
+            k === 'senderKeyDistributionMessage' || k === 'messageContextInfo');
+        return onlyKeyMaterial ? 'ciphertext' : 'no-content';
+    }
     return null;
 }
 
@@ -826,6 +862,67 @@ async function prewarmStatusAuthor(sock, authorJid) {
     } catch (_) {}
 }
 
+/**
+ * Mark a status viewed. Awaited (was fire-and-forget: a transient failure
+ * was logged once and the status was still marked done, so it was never
+ * viewed and never retried). Retries, then falls back to a direct read
+ * receipt addressed to the normalized author JID.
+ */
+async function viewStatus(sock, key) {
+    const viewKey = normalizedStatusKey(key);
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            if (typeof sock.readMessages === 'function') {
+                await sock.readMessages([viewKey]);
+            } else if (typeof sock.sendReceipt === 'function') {
+                await sock.sendReceipt('status@broadcast', viewKey.participant, [viewKey.id], 'read');
+            } else {
+                throw new Error('no readMessages/sendReceipt on socket');
+            }
+            return true;
+        } catch (err) {
+            lastErr = err;
+            if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+        }
+    }
+    // Last resort: direct receipt (readMessages grouping can fail on LID authors)
+    try {
+        if (typeof sock.sendReceipt === 'function') {
+            await sock.sendReceipt('status@broadcast', viewKey.participant, [viewKey.id], 'read');
+            return true;
+        }
+    } catch (err) { lastErr = err; }
+    console.error(`[AUTOSTATUS] ❌ Failed to view status ${key.id}:`, lastErr?.message);
+    return false;
+}
+
+// Transient view/react failures used to drop the status forever (nothing
+// re-emits it). Retry a few rounds with backoff instead.
+const statusRetryAttempts = new Map();
+function scheduleStatusRetry(sock, msg, config, ignoreList, debug) {
+    const msgId = statusMsgId(msg.key);
+    const attempt = (statusRetryAttempts.get(msgId) || 0) + 1;
+    if (attempt > 3) {
+        statusRetryAttempts.delete(msgId);
+        console.error(`[AUTOSTATUS] ❌ Giving up on status ${msg.key.id} after 3 retries`);
+        return;
+    }
+    statusRetryAttempts.set(msgId, attempt);
+    const baseMs = parseInt(process.env.AUTO_STATUS_RETRY_MS || '30000', 10);
+    const delayMs = baseMs * attempt;
+    console.log(`[AUTOSTATUS] 🔁 Retry ${attempt}/3 for status ${msg.key.id} in ${Math.round(delayMs / 1000)}s`);
+    const timer = setTimeout(() => {
+        if (reactedStatusKeys.has(msgId) || revokedStatusIds.has(msg.key.id)) {
+            statusRetryAttempts.delete(msgId);
+            return;
+        }
+        processStatusItem(sock, msg, config, ignoreList, debug, true)
+            .catch(err => console.error('[AUTOSTATUS] ❌ Retry error:', err.message));
+    }, delayMs);
+    if (timer.unref) timer.unref();
+}
+
 async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallback = false) {
     const key = msg.key;
     const msgId = statusMsgId(key);
@@ -854,19 +951,15 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
         const viewDelayMs = Math.floor(Math.random() * (maxViewDelay - minViewDelay + 1)) + minViewDelay;
         const reactDelayMs = Math.floor(Math.random() * (maxReactDelay - minReactDelay + 1)) + minReactDelay;
 
+        let viewOk = !config.view;
+        let reactOk = !config.react;
+
         // Step 1: Humanized View Delay
         if (config.view) {
             await new Promise(r => setTimeout(r, viewDelayMs));
             if (revokedStatusIds.has(key.id)) return; // Abort if deleted during delay
-
-            Promise.resolve()
-                .then(() => sock.readMessages([key]))
-                .then(() => {
-                    if (debug) console.log(`[AUTOSTATUS] 👀 Viewed status ${key.id} from ${key.participant || 'contact'} (after ${(viewDelayMs / 1000).toFixed(1)}s)`);
-                })
-                .catch(err => {
-                    console.error(`[AUTOSTATUS] ❌ Failed to view status ${key.id}:`, err.message);
-                });
+            viewOk = await viewStatus(sock, key);
+            if (viewOk) console.log(`[AUTOSTATUS] 👀 Viewed status ${key.id} from ${key.participant || 'contact'}${viaFallback ? ' (fallback)' : ''}`);
         }
 
         // Step 2: Humanized React Delay (combined total 3.5s - 8.0s)
@@ -884,14 +977,19 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
                 await new Promise(r => setTimeout(r, 1500));
                 success = await reactToStatus(sock, key, emoji, strat);
             }
-            if (success) {
-                reactedStatusKeys.add(msgId);
+            reactOk = success;
+            if (success && debug) {
                 const totalDelaySec = (((config.view ? viewDelayMs : 0) + actualReactDelay) / 1000).toFixed(1);
-                if (debug) console.log(`[AUTOSTATUS] ✅ Reacted ${key.id}${viaFallback ? ' (fallback)' : ''} with ${emoji} (after ${totalDelaySec}s)`);
-            } else {
+                console.log(`[AUTOSTATUS] ✅ Reacted ${key.id}${viaFallback ? ' (fallback)' : ''} with ${emoji} (after ${totalDelaySec}s)`);
             }
-        } else {
+        }
+
+        if (viewOk && reactOk) {
             reactedStatusKeys.add(msgId);
+            statusRetryAttempts.delete(msgId);
+        } else {
+            // Not marked done: retry later instead of silently skipping.
+            scheduleStatusRetry(sock, msg, config, ignoreList, debug);
         }
     } finally {
         inFlightStatusKeys.delete(msgId);
@@ -924,6 +1022,7 @@ async function handleStatusUpdate(sock, status) {
         const ignoreList = await getCachedIgnoreList();
         const debug = process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true';
 
+        const queue = [];
         for (let i = 0; i < msgs.length; i++) {
             const msg = msgs[i];
             const key = msg?.key;
@@ -936,7 +1035,7 @@ async function handleStatusUpdate(sock, status) {
                 const revokedId = unwrapStatusMessage(msg.message)?.protocolMessage?.key?.id;
                 if (revokedId) {
                     revokedStatusIds.add(revokedId);
-                    clearPendingStub(`${key.participant || ''}:${revokedId}`);
+                    clearPendingStub(statusMsgId({ participant: key.participant, id: revokedId }));
                 }
                 if (debug) console.log(`[AUTOSTATUS] 🗑️ Status ${revokedId || '?'} deleted by ${key.participant || 'contact'} — not reacting`);
                 continue;
@@ -947,11 +1046,12 @@ async function handleStatusUpdate(sock, status) {
                 // and fall back to reacting with this key if it never arrives.
                 const msgId = statusMsgId(key);
                 prewarmStatusAuthor(sock, key.participant).catch(() => {});
+                const stubConfig = isOldAppendStatus(msg, status?.type) ? { ...config, react: false } : config;
                 if (!pendingStubStatuses.has(msgId) && !reactedStatusKeys.has(msgId)) {
                     const timer = setTimeout(() => {
                         pendingStubStatuses.delete(msgId);
                         if (reactedStatusKeys.has(msgId) || inFlightStatusKeys.has(msgId) || revokedStatusIds.has(key.id)) return;
-                        processStatusItem(sock, msg, config, ignoreList, debug, true)
+                        processStatusItem(sock, msg, stubConfig, ignoreList, debug, true)
                             .catch(err => console.error('[AUTOSTATUS] ❌ Fallback error:', err.message));
                     }, STUB_FALLBACK_MS);
                     if (timer.unref) timer.unref();
@@ -965,17 +1065,27 @@ async function handleStatusUpdate(sock, status) {
                 if (skipReason === 'own' || skipReason === 'own-lid') {
                     trackStatusEvent(msg, key);
                 }
-                if (debug) console.log(`[AUTOSTATUS] ⏭️ Skip ${key.id} (${skipReason})`);
+                // Always log skips (was debug-only, so skipped statuses were invisible)
+                console.log(`[AUTOSTATUS] ⏭️ Skip ${key.id} from ${key.participant || 'contact'} (${skipReason})`);
                 continue;
             }
 
-            await processStatusItem(sock, msg, config, ignoreList, debug, false);
-
-            // Inter-status pacing delay when multiple statuses arrive in the same upsert
-            if (msgs.length > 1 && i < msgs.length - 1) {
-                await new Promise(r => setTimeout(r, 250));
-            }
+            queue.push({ msg, cfg: isOldAppendStatus(msg, status?.type) ? { ...config, react: false } : config });
         }
+
+        // Bounded concurrency: each item sleeps 3.5-8s (human pacing), so the
+        // old serial loop took minutes on a burst and a restart/440 mid-batch
+        // silently lost the tail. 8 workers keep pacing per item without
+        // starving the rest of the batch.
+        let cursor = 0;
+        const workers = Array.from({ length: Math.min(8, queue.length) }, async () => {
+            while (cursor < queue.length) {
+                const { msg, cfg } = queue[cursor++];
+                await processStatusItem(sock, msg, cfg, ignoreList, debug, false)
+                    .catch(err => console.error('[AUTOSTATUS] ❌ Item error:', err.message));
+            }
+        });
+        await Promise.all(workers);
     } catch (error) {
         console.error('[AUTOSTATUS] ❌ Error in handleStatusUpdate:', error.message);
     }
@@ -1429,6 +1539,10 @@ module.exports = {
 
 
     handleStatusUpdate,
+    getStatusSkipReason,
+    isOldAppendStatus,
+    viewStatus,
+    processStatusItem,
     isAutoStatusEnabled,
     isStatusReactionEnabled,
     executeReactionStrategy,

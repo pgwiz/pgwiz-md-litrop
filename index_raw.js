@@ -766,7 +766,9 @@ async function startPgwizDev() {
 
                 // Dequeue permanently undecryptable offline poison messages after 3 failed retry cycles
                 for (const m of (chatUpdate.messages || [])) {
-                    if (m?.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && m?.key?.id && m?.key?.remoteJid) {
+                    // Never poison-dequeue statuses: the inactive receipt can stop the
+                        // decrypted retry copy autostatus is waiting for.
+                        if (m?.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && m?.key?.id && m?.key?.remoteJid && m.key.remoteJid !== 'status@broadcast') {
                         const failKey = `${m.key.remoteJid}:${m.key.id}`;
                         const fails = (poisonCiphertextCache.get(failKey) || 0) + 1;
                         poisonCiphertextCache.set(failKey, fails);
