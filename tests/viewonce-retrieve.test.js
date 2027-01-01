@@ -67,3 +67,30 @@ test('viewonce document + sticker extract/retrieve keep mimetype', async () => {
     assert.equal(vm.extract({ message: { viewOnceMessageV2: { message: node } } }).type, type);
   }
 });
+
+test('viewonce captureIncoming persists buffer; .vv survives cache wipe (redeploy)', async () => {
+  const fs2 = require('fs'); const os2 = require('os'); const path2 = require('path');
+  // capture path is read at require time; use default data file but clean id
+  const id = 'VOCAP' + Date.now();
+  const original = {
+    key: { id, remoteJid: '254711111111@s.whatsapp.net', fromMe: false },
+    message: { ephemeralMessage: { message: { viewOnceMessageV2: { message: { imageMessage: {
+      url: 'https://example.invalid/c', directPath: '/v/c', mediaKey: Buffer.alloc(32, 3), mimetype: 'image/jpeg' } } } } } },
+  };
+  const loader = { downloadContentFromMessage: async () => (async function* () { yield Buffer.from('CAPTURED'); })() };
+  const got = await vm.captureIncoming({}, original, { loader });
+  assert.equal(got.buffer.toString(), 'CAPTURED');
+  vm._cache.clear(); // simulate redeploy: in-memory gone
+  const sent = [];
+  const sock = { user: { id: '254700000001@s.whatsapp.net' },
+    sendMessage: async (jid, content) => { sent.push(content); return {}; } };
+  const reply = {
+    key: { id: 'R2', remoteJid: '254711111111@s.whatsapp.net', fromMe: true },
+    message: { extendedTextMessage: { text: '.vv', contextInfo: {
+      stanzaId: id, participant: '254711111111@s.whatsapp.net',
+      quotedMessage: { viewOnceMessageV2: { message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 8 } } } },
+    } } },
+  };
+  await viewonce.handler(sock, reply, [], { chatId: '254711111111@s.whatsapp.net', invokedCmd: 'vv' });
+  assert.equal(sent[0].image.toString(), 'CAPTURED');
+});

@@ -760,6 +760,14 @@ async function startPgwizDev() {
 
         pgwizSocket.ev.on('messages.upsert', async (chatUpdate) => {
             try {
+                // Earliest view-once capture: download+persist original
+                // before type/mode/dedupe gates or receipts can strip it.
+                try {
+                    const { captureIncoming } = require('./lib/viewOnceMedia');
+                    for (const m of (chatUpdate.messages || [])) {
+                        if (m?.message && m?.key?.id) captureIncoming(pgwizSocket, m).catch(() => {});
+                    }
+                } catch (err) { printLog('error', `View-once capture failed: ${err.message}`); }
                 for (const m of (chatUpdate.messages || [])) {
                     lidAliases.learnFromMessageKey(m?.key);
                 }
