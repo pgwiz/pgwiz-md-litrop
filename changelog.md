@@ -2,6 +2,11 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.1] - 2027-01-01
+
+### Fixed
+- **View-once text/voice/image**: view-once text (`extendedTextMessage.viewOnce` + wrapper text) now auto-forwards and `.viewonce` replies work; voice notes keep real ptt/seconds/waveform and Opus mimetype instead of forced ptt/mp3.
+
 ## [5.4.0] - 2027-01-01
 
 ### Added

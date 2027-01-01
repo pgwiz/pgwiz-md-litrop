@@ -60,3 +60,27 @@ test('stsnd: quoted video becomes animated webp + ogg opus sound', { skip: !hasF
   assert.ok(sent[0].sound.includes(Buffer.from('OpusHead')), 'ogg opus');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+const viewonce = require('../plugins/viewonce');
+test('viewonce: text, voice, image extraction + auto-forward', async () => {
+  const txt = viewonce.extractViewOnceMedia({ message: { extendedTextMessage: { text: 'secret', viewOnce: true } } });
+  assert.equal(txt.mediaType, 'text'); assert.equal(txt.text, 'secret');
+  const wrapped = viewonce.extractViewOnceMedia({ message: { viewOnceMessageV2: { message: { conversation: 'hi there' } } } });
+  assert.equal(wrapped.mediaType, 'text'); assert.equal(wrapped.text, 'hi there');
+  assert.equal(viewonce.extractViewOnceMedia({ message: { conversation: 'normal' } }), null);
+  const voice = viewonce.extractViewOnceMedia({ message: { audioMessage: { viewOnce: true, ptt: true, seconds: 3 } } });
+  assert.equal(voice.mediaType, 'audio');
+  const img = viewonce.extractViewOnceMedia({ message: { imageMessage: { viewOnce: true, caption: 'c' } } });
+  assert.equal(img.mediaType, 'image');
+
+  const sent = [];
+  const sock = { user: { id: '254700000001:5@s.whatsapp.net' },
+    sendMessage: async (jid, content) => { sent.push({ jid, content }); return {}; } };
+  const ok = await viewonce.handleViewOnceAutoForward(sock, {
+    key: { id: 'VO1', remoteJid: '254711111111@s.whatsapp.net', fromMe: false },
+    pushName: 'Sender', messageTimestamp: 1766784000,
+    message: { extendedTextMessage: { text: 'the secret text', viewOnce: true } },
+  }, { loadConfig: async () => ({ enabled: true }) });
+  assert.equal(ok, true);
+  assert.match(sent[0].content.text, /the secret text/);
+});

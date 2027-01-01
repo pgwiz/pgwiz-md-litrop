@@ -69,8 +69,17 @@ function extractViewOnceMedia(message) {
   const isViewOnce = !!container
     || mediaNode.imageMessage?.viewOnce === true
     || mediaNode.videoMessage?.viewOnce === true
-    || mediaNode.audioMessage?.viewOnce === true;
+    || mediaNode.audioMessage?.viewOnce === true
+    || mediaNode.extendedTextMessage?.viewOnce === true;
   if (!isViewOnce) return null;
+
+  // View-once text (WhatsApp beta Nov 2026): ExtendedTextMessage.viewOnce
+  // (field 30) or plain/extended text inside a viewOnce wrapper.
+  const text = mediaNode.extendedTextMessage?.text
+    || (container ? mediaNode.conversation : null);
+  if (text) {
+    return { mediaType: 'text', mediaMessage: mediaNode.extendedTextMessage || {}, caption: '', text };
+  }
 
   if (mediaNode.imageMessage) {
     return { mediaType: 'image', mediaMessage: mediaNode.imageMessage, caption: mediaNode.imageMessage.caption || '' };
@@ -170,8 +179,12 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
     const selfJid = resolveSelfJid(sock);
     if (!selfJid) return false;
 
-    const buffer = await downloadMedia(found.mediaMessage, found.mediaType, deps);
     const caption = await buildCaption(sock, message, found.mediaType, found.caption);
+    if (found.mediaType === 'text') {
+      await sock.sendMessage(selfJid, { text: `${caption}\n\n${found.text}` });
+      return true;
+    }
+    const buffer = await downloadMedia(found.mediaMessage, found.mediaType, deps);
 
     if (found.mediaType === 'image') {
       await sock.sendMessage(selfJid, { image: buffer, caption });
@@ -184,7 +197,9 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
       await sock.sendMessage(selfJid, {
         audio: buffer,
         mimetype: found.mediaMessage.mimetype || 'audio/ogg; codecs=opus',
-        ptt: found.mediaMessage.ptt !== false,
+        ptt: found.mediaMessage.ptt === true,
+        seconds: found.mediaMessage.seconds,
+        waveform: found.mediaMessage.waveform,
       });
     }
     return true;
@@ -262,7 +277,7 @@ module.exports = {
 
       if (!mediaType || !mediaMessage) {
         await sock.sendMessage(chatId, {
-          text: '❌ Please reply to a valid view-once image, video, or voice note.\nToggle auto-forward: `.viewonce on|off|status`'
+          text: '❌ Please reply to a valid view-once text, image, video, or voice note.\nToggle auto-forward: `.viewonce on|off|status`'
         }, { quoted: message });
         return;
       }
@@ -278,6 +293,11 @@ module.exports = {
         }
       }
 
+      if (mediaType === 'text') {
+        await sock.sendMessage(targetDestination, { text: found.text });
+        if (isToOwner) await sock.sendMessage(chatId, { react: { text: '✅', key: message.key } });
+        return;
+      }
       const buffer = await downloadMedia(mediaMessage, mediaType);
       const prefixCaption = isToOwner ? `Forwarded ViewOnce ${mediaType.toUpperCase()}\n\n` : '';
 
@@ -287,7 +307,7 @@ module.exports = {
       } else if (mediaType === 'video') {
         messageContent = { video: buffer, caption: prefixCaption + (caption || '') };
       } else if (mediaType === 'audio') {
-        messageContent = { audio: buffer, mimetype: mediaMessage.mimetype || 'audio/mpeg', ptt: true };
+        messageContent = { audio: buffer, mimetype: mediaMessage.mimetype || 'audio/ogg; codecs=opus', ptt: mediaMessage.ptt === true, seconds: mediaMessage.seconds, waveform: mediaMessage.waveform };
       }
 
       await sock.sendMessage(targetDestination, messageContent);
