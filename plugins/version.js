@@ -21,17 +21,20 @@ module.exports = {
 
     const channelInfo = context.channelInfo || require('../lib/messageConfig').channelInfo;
     const botName = (settings.botName || 'PGWIZ-MD').toUpperCase();
-    const version = settings.version || '5.2.0';
+    const version = settings.version || '5.4.0';
+    let edition = 'PGWIZ-MD Main';
+    try { if (/litrop|light/i.test(require('../package.json').name || '')) edition = 'PGWIZ-MD Lite (litrop)'; } catch {}
+    const commit = (process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || process.env.KOYEB_GIT_SHA || '').slice(0, 7);
 
     const text = `*✩ ${botName} VERSION ✩*
 ${DIVIDER}
-📦 *Edition:* Full Featured (PGWIZ-MD Main)
-🚀 *Version:* v${version}
+📦 *Edition:* ${edition}
+🚀 *Version:* v${version}${commit ? ` (${commit})` : ''}
 🤖 *Bot:* ${botName}
 🌍 *Mode:* ${mode.toUpperCase()}
 ⏱️ *Uptime:* ${uptimeStr}
 ${DIVIDER}
-🔗 *Repository:* https://github.com/pgwiz/PGWIZ-MD
+🔗 *Repository:* ${edition.includes('litrop') ? 'https://github.com/pgwiz/pgwiz-md-litrop' : 'https://github.com/pgwiz/PGWIZ-MD'}
 ${DIVIDER}`;
 
     await sock.sendMessage(chatId, {

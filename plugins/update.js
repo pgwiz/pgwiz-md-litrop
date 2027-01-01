@@ -4,6 +4,27 @@ const path = require('path');
 const https = require('https');
 const settings = require('../settings');
 
+// Edition-aware update source: litrop updates from pgwiz-md-litrop,
+// main updates from PGWIZ-MD. (Bug fixed 5.4.0: litrop used to reset
+// itself to PGWIZ-MD, and core changes never loaded — see below.)
+function updateRepoUrl() {
+  if (process.env.UPDATE_REPO_URL) return process.env.UPDATE_REPO_URL;
+  try {
+    const pkg = require('../package.json');
+    if (/litrop|light/i.test(pkg.name || '')) return 'https://github.com/pgwiz/pgwiz-md-litrop.git';
+  } catch {}
+  return 'https://github.com/pgwiz/PGWIZ-MD.git';
+}
+
+// Files that cannot take effect by hot-reloading plugins: changing any of
+// these requires a process restart (cold update).
+const CORE_PATH = /^(index(_raw)?\.js|lib\/|package(-lock)?\.json|settings\.js|Dockerfile)/;
+function coreFilesChanged(filesText) {
+  return (filesText || '').split('\n').filter(Boolean)
+    .map(l => l.replace(/^[A-Z]\s+/, '').trim())
+    .filter(f => CORE_PATH.test(f));
+}
+
 function run(cmd) {
   return new Promise((resolve, reject) => {
     exec(cmd, { windowsHide: true }, (err, stdout, stderr) => {
@@ -18,7 +39,7 @@ async function hasGitRepo() {
   if (!fs.existsSync(gitDir)) {
     try {
       await run('git init');
-      await run('git remote add origin https://github.com/pgwiz/PGWIZ-MD.git').catch(() => {});
+      await run(`git remote add origin ${updateRepoUrl()}`).catch(() => {});
       return true;
     } catch {
       return false;
@@ -37,7 +58,7 @@ async function isHerokuEnv() {
 }
 
 async function updateViaGit() {
-  await run('git remote set-url origin https://github.com/pgwiz/PGWIZ-MD.git').catch(() => { });
+  await run(`git remote set-url origin ${updateRepoUrl()}`).catch(() => { });
   const oldRev = (await run('git rev-parse HEAD').catch(() => 'unknown')).trim();
   await run('git fetch --all --prune');
   const newRev = (await run('git rev-parse origin/main')).trim();
@@ -208,6 +229,7 @@ module.exports = {
   async handler(sock, message, args, context) {
     const { chatId, channelInfo } = context;
     const isColdRequested = args.includes('--cold') || args.includes('-c') || args.includes('cold') || args.includes('restart');
+    const isHotOnly = args.includes('--hot');
     const bodyLower = (message.body || '').toLowerCase();
     const isForceRequested = args.includes('--force') || args.includes('-f') || args.includes('force') || bodyLower.includes('updateforce') || bodyLower.includes('forceupdate') || bodyLower.includes('forcupdate') || bodyLower.includes('forceupgrade');
 
@@ -222,6 +244,7 @@ module.exports = {
 
       let changesSummary = '';
       let hasUpdates = false;
+      let coreChanged = [];
 
       let gitAvailable = false;
       try {
@@ -233,6 +256,7 @@ module.exports = {
       if (gitAvailable) {
         try {
           const { oldRev, newRev, alreadyUpToDate, commits, files } = await updateViaGit();
+          coreChanged = coreFilesChanged(files);
 
           if (alreadyUpToDate && !isForceRequested) {
             hasUpdates = false;
@@ -266,6 +290,7 @@ module.exports = {
 
           changesSummary = `✅ *Updated from ZIP Archive!*\n\n📁 *Files updated:* ${copiedFiles.length}\n\n`;
           hasUpdates = copiedFiles.length > 0;
+          coreChanged = coreFilesChanged(copiedFiles.map(f => `M\t${f}`).join('\n'));
         }
       } else {
         const zipOverride = args.find(a => a.startsWith('http')) || null;
@@ -273,6 +298,7 @@ module.exports = {
 
         changesSummary = `✅ *Updated from ZIP Archive!*\n\n📁 *Files updated:* ${copiedFiles.length}\n\n`;
         hasUpdates = copiedFiles.length > 0;
+        coreChanged = coreFilesChanged(copiedFiles.map(f => `M\t${f}`).join('\n'));
       }
 
       // Perform in-memory Hot Reload (Zero Downtime)
@@ -291,7 +317,19 @@ module.exports = {
         ...channelInfo
       }, { quoted: message });
 
-      if (isColdRequested && hasUpdates) {
+      // Core/lib/package changes only load on restart. Restarting is the
+      // default for those (platform supervisor brings the bot back);
+      // --hot opts out and leaves core changes unloaded until next restart.
+      const needsRestart = hasUpdates && (isColdRequested || (coreChanged.length > 0 && !isHotOnly));
+      if (coreChanged.length > 0) {
+        await sock.sendMessage(chatId, {
+          text: needsRestart
+            ? `♻️ *Core updated* (${coreChanged.length} core file(s)) — restarting to load it. Bot will be back shortly; check \`.version\`.`
+            : `⚠️ *Core files changed but --hot given* — core NOT loaded until next restart.`,
+          ...channelInfo
+        }, { quoted: message }).catch(() => {});
+      }
+      if (needsRestart) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         process.exit(0);
       }
@@ -305,5 +343,7 @@ module.exports = {
     }
   },
 
-  performHotReload
+  performHotReload,
+  updateRepoUrl,
+  coreFilesChanged
 };

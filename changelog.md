@@ -2,6 +2,16 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.0] - 2027-01-01
+
+### Added
+- **`.stsnd` sticker with sound**: reply to a video to get an animated sticker that plays the video's sound, or reply to an image/sticker with `.stsnd <words>` for a speaking sticker. Uses native WhatsApp sound stickers (`audioStickerMessage`).
+- **Baileys 7.2.1 -> 7.2.2**: native sound-sticker sending (`{ sticker, sound }`) plus upstream security fix; existing session/auth keeps working.
+
+### Fixed
+- **`.update` now updates the core, not only plugins**: edition-aware repo (litrop updates from `pgwiz-md-litrop`, main from `PGWIZ-MD`), and core/lib/package changes restart the process so they actually load (`--hot` opts out). Previously hot-reload refreshed plugins only and core changes sat unloaded.
+- **Version truth**: `package.json`, `settings.js` and changelog agree at 5.4.0; `.version` shows real edition + commit; `/healthz` reports version + commit.
+
 ## [5.3.1] - 2026-11-27
 
 ### Added & Enhanced

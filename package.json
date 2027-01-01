@@ -1,6 +1,6 @@
 {
   "name": "pgwiz-md-litrop",
-  "version": "5.2.0",
+  "version": "5.4.0",
   "description": "PGWIZ-MD Lite (litrop) \u2014 light WhatsApp bot for small servers",
   "main": "index.js",
   "directories": {
@@ -56,7 +56,7 @@
   "dependencies": {
     "@distube/ytdl-core": "^4.16.4",
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "7.2.1",
+    "@whiskeysockets/baileys": "7.2.2",
     "acrcloud": "^1.4.0",
     "api-qasim": "^3.2.10",
     "awesome-phonenumber": "^5.9.0",
