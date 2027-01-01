@@ -1,0 +1,58 @@
+const test = require('node:test');
+test.after(() => setTimeout(() => process.exit(0), 50));
+const assert = require('node:assert');
+process.env.BOT_LOG_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'plog-'));
+
+const viewonce = require('../plugins/viewonce');
+const vm = require('../lib/viewOnceMedia');
+const plog = require('../lib/persistentLog');
+
+test('viewonce retrieve: stripped quoted copy resolves via cached original', async () => {
+  const original = {
+    key: { id: 'VO99', remoteJid: '254711111111@s.whatsapp.net', fromMe: false },
+    message: { viewOnceMessageV2: { message: { imageMessage: {
+      url: 'https://example.invalid/x', directPath: '/v/x', mediaKey: Buffer.alloc(32, 1),
+      mimetype: 'image/jpeg', caption: 'hi' } } } },
+  };
+  vm.cacheMessage(original, Buffer.from('JPEGDATA'));
+  const sent = [];
+  const sock = { user: { id: '254700000001:5@s.whatsapp.net' },
+    sendMessage: async (jid, content) => { sent.push(content); return {}; } };
+  // Quoted copy stripped of url/directPath/mediaKey (the real Koyeb failure)
+  const reply = {
+    key: { id: 'R1', remoteJid: '254711111111@s.whatsapp.net', fromMe: true },
+    message: { extendedTextMessage: { text: '.vv', contextInfo: {
+      stanzaId: 'VO99', participant: '254711111111@s.whatsapp.net',
+      quotedMessage: { viewOnceMessageV2: { message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 8 } } } },
+    } } },
+  };
+  await viewonce.handler(sock, reply, [], { chatId: '254711111111@s.whatsapp.net', invokedCmd: 'vv' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].image.toString(), 'JPEGDATA');
+});
+
+test('viewonce retrieve: expired url reupload-request fallback', async () => {
+  const msg = {
+    key: { id: 'VO100', remoteJid: '254711111111@s.whatsapp.net', fromMe: false },
+    message: { imageMessage: { viewOnce: true, url: 'https://example.invalid/old', directPath: '/v/old', mediaKey: Buffer.alloc(32, 2) } },
+  };
+  let calls = 0;
+  const sock = { user: { id: '254700000001@s.whatsapp.net' },
+    updateMediaMessage: async (m) => ({ ...m, message: { imageMessage: { viewOnce: true, url: 'https://example.invalid/new', directPath: '/v/new', mediaKey: Buffer.alloc(32, 2) } } }) };
+  const deps = { downloadContentFromMessage: async (media) => {
+    calls++;
+    if (media.directPath === '/v/old') { const e = new Error('404'); e.output = { statusCode: 404 }; throw e; }
+    return (async function* () { yield Buffer.from('FRESH'); })();
+  } };
+  const got = await viewonce.retrieveViewOnce(sock, msg, { stanzaId: 'VO100', quotedMessage: msg.message }, msg.key.remoteJid, deps);
+  assert.equal(got.buffer.toString(), 'FRESH');
+  assert.ok(calls >= 2);
+});
+
+test('persistentLog: redact + tail', async () => {
+  assert.equal(plog.redact('see https://x.y/secret?a=1 end'), 'see <url> end');
+  plog.install();
+  console.log('[TEST] persistent hello');
+  const lines = await plog.readTail(10);
+  assert.ok(lines.some(l => l.includes('[TEST] persistent hello')), 'log line persisted');
+});

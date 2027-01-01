@@ -127,6 +127,19 @@ async function downloadMedia(mediaMessage, mediaType, deps = {}) {
   return Buffer.concat(chunks);
 }
 
+// Retrieve via shared lib: antivv/capture cache -> original message store
+// (stanzaId, LID/PN aliases) -> direct download -> reupload-request on
+// 404/410. Quoted copies are often stripped of url/directPath/mediaKey
+// ("No valid media URL / directPath"), so quoted-only download fails real.
+async function retrieveViewOnce(sock, message, ctx, chatId, deps = {}) {
+  const vm = require('../lib/viewOnceMedia');
+  const original = await vm.resolveOriginal(sock, message, ctx, chatId, deps);
+  const opts = deps.downloadContentFromMessage
+    ? { loader: { downloadContentFromMessage: deps.downloadContentFromMessage } }
+    : {};
+  return vm.downloadViewOnce(sock, original, opts);
+}
+
 function formatTime(message) {
   let ts = message?.messageTimestamp;
   if (ts && typeof ts === 'object') ts = ts.low || (ts.toNumber ? ts.toNumber() : 0);
@@ -162,11 +175,14 @@ const forwardedIds = new Set();
 
 async function handleViewOnceAutoForward(sock, message, deps = {}) {
   try {
-    if (!message?.key?.id || message.key.fromMe) return false;
-    if (isSelfChat(sock, message.key.remoteJid)) return false;
-
+    if (!message?.key?.id) return false;
     const found = extractViewOnceMedia(message);
     if (!found) return false;
+    // Cache original immediately (even if auto-forward off / own message)
+    // so a later .vv reply can retrieve it after the quoted copy is stripped.
+    try { require('../lib/viewOnceMedia').cacheMessage(message); } catch {}
+    if (message.key.fromMe) return false;
+    if (isSelfChat(sock, message.key.remoteJid)) return false;
 
     const config = await loadViewOnceConfig(deps);
     if (!config.enabled) return false;
@@ -184,7 +200,9 @@ async function handleViewOnceAutoForward(sock, message, deps = {}) {
       await sock.sendMessage(selfJid, { text: `${caption}\n\n${found.text}` });
       return true;
     }
-    const buffer = await downloadMedia(found.mediaMessage, found.mediaType, deps);
+    const buffer = deps.downloadContentFromMessage
+      ? await downloadMedia(found.mediaMessage, found.mediaType, deps)
+      : (await retrieveViewOnce(sock, message, null, message.key.remoteJid, deps)).buffer;
 
     if (found.mediaType === 'image') {
       await sock.sendMessage(selfJid, { image: buffer, caption });
@@ -258,7 +276,10 @@ module.exports = {
     const isToOwner = invokedCmd === 'vvadmin' || invokedCmd === 'vvowner' || action === 'owner';
 
     try {
-      const quoted = message.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      const vm = require('../lib/viewOnceMedia');
+      const ctx = vm.quotedContext(message)
+        || message.message?.extendedTextMessage?.contextInfo || null;
+      const quoted = ctx?.quotedMessage;
       const found = quoted ? extractViewOnceMedia({ message: quoted }) : null;
       // Legacy fallback: quoted media with fileLength (pre-flag view-once)
       let mediaType = found?.mediaType || '';
@@ -298,7 +319,15 @@ module.exports = {
         if (isToOwner) await sock.sendMessage(chatId, { react: { text: '✅', key: message.key } });
         return;
       }
-      const buffer = await downloadMedia(mediaMessage, mediaType);
+      // Cache/resolve/reupload path first; quoted-only download is last resort
+      // inside retrieveViewOnce (quoted copies lose url/directPath).
+      let buffer;
+      try {
+        buffer = (await retrieveViewOnce(sock, message, ctx, chatId, context.deps || {})).buffer;
+      } catch (e1) {
+        console.error(`[VIEWONCE] retrieve failed id=…${String(ctx?.stanzaId || '').slice(-4)} type=${mediaType} reason=${String(e1?.message || e1).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200)}`);
+        throw e1;
+      }
       const prefixCaption = isToOwner ? `Forwarded ViewOnce ${mediaType.toUpperCase()}\n\n` : '';
 
       let messageContent = {};
@@ -318,12 +347,13 @@ module.exports = {
     } catch (error) {
       console.error('Error in viewonceCommand:', error);
       await sock.sendMessage(chatId, {
-        text: '❌ Failed to retrieve the view-once media. Please try again later.'
+        text: `❌ Failed to retrieve the view-once media: ${String(error?.message || error).replace(/https?:\/\/\S+/g, '<url>').slice(0, 200)}\nCheck \`.logs 40\` for the stage that failed.`
       }, { quoted: message });
     }
   },
 
   handleViewOnceAutoForward,
+  retrieveViewOnce,
   extractViewOnceMedia,
   loadViewOnceConfig,
   saveViewOnceConfig,

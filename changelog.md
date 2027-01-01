@@ -2,6 +2,12 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.4.3] - 2027-01-02
+
+### Fixed
+- **View-once retrieve (.vv)**: quoted copies stripped of url/directPath/mediaKey ("No valid media URL / directPath") now resolve via antivv/capture cache -> original message store (stanzaId + LID/PN aliases) -> direct download -> reupload-request on 404/410. Originals cached on receipt even when auto-forward is off. Failure reply now shows the reason.
+- **Persistent logs**: console tee to rotating `data/logs/bot.log` + DB ring buffer (300 lines, redacted), surviving restarts; `.logs [n]` in WhatsApp, `.dllogs` sends a .txt dump file. No longer DB/panel-only.
+
 ## [5.4.2] - 2027-01-02
 
 ### Fixed

@@ -47,6 +47,8 @@ try {
     }
 })();
 
+try { require('./lib/persistentLog').install(); } catch {}
+
 // Immediate HTTP server binding for Heroku/Koyeb/Render port compliance
 try {
     const { server, PORT } = require('./lib/server');
